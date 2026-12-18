@@ -1,3 +1,4 @@
+import { pilotWindow } from "./delivery/pilot";
 import { z } from "zod";
 import { router, protectedProcedure } from "./_core/trpc";
 import { getPool } from "./connection";
@@ -18,7 +19,7 @@ export async function readiness() {
     return {
       ready: !!latest,
       database: true,
-      liveSendEnabled: process.env.LIVE_SEND_ENABLED === "true",
+      liveSendEnabled: pilotWindow(),
       worker: {
         running: !!latest,
         lastHeartbeatAt:

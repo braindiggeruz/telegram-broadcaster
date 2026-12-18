@@ -11,6 +11,8 @@ import {
   vi,
 } from "vitest";
 import { DeliveryService } from "./service";
+import { queueTotals } from "../dashboard";
+import { pilotDigest, pilotTransport, pilotWindow } from "./pilot";
 import {
   DeliveryError,
   type EnqueueInput,
@@ -67,6 +69,9 @@ describe.skipIf(!url)("durable delivery on PostgreSQL", () => {
     await pool.query(
       "ALTER TABLE delivery_campaigns ADD COLUMN photo_id uuid, ADD COLUMN photo_sha256 text"
     );
+    await pool.query(
+      "CREATE TABLE campaign_snapshots(owner_id bigint,kind text,broadcast_id bigint,request_key text)"
+    );
     service = new DeliveryService(pool);
   });
   afterAll(async () => {
@@ -77,6 +82,7 @@ describe.skipIf(!url)("durable delivery on PostgreSQL", () => {
     }
   });
   beforeEach(async () => {
+    await pool.query("TRUNCATE campaign_snapshots");
     await pool.query(
       "TRUNCATE delivery_resolutions,delivery_attempts,deliveries,delivery_campaigns,contact_permissions,contact_delivery_controls,sender_controls,delivery_worker_heartbeats RESTART IDENTITY CASCADE"
     );
@@ -109,6 +115,110 @@ describe.skipIf(!url)("durable delivery on PostgreSQL", () => {
       contactMinIntervalSeconds: 0,
       ...extra,
     });
+
+  it.each([
+    "ok",
+    "revoke",
+    "import",
+    "legacy-subscription",
+    "auto",
+    "changed",
+    "expired",
+    "no-id",
+    "cross-stop",
+  ])("one-shot bot pilot: %s", async scenario => {
+    const message = "Synthetic QA\n/stop";
+    const sender = "a".repeat(64);
+    const recipient = "chat:101";
+    await prepare({
+      recipients: [recipient],
+      message,
+      senderFingerprint: sender,
+    });
+    await pool.query(
+      "INSERT INTO campaign_snapshots VALUES(70001,'bot',1,$1)",
+      [scenario === "auto" ? "automation:1" : "manual"]
+    );
+    if (scenario !== "import")
+      await pool.query(
+        "UPDATE contact_permissions SET source=$1",
+        [scenario === "legacy-subscription" ? "telegram:/subscribe" : "telegram:/subscribe:direct"]
+      );
+    const {
+      rows: [row],
+    } = await pool.query(
+      "SELECT c.id,c.snapshot_hash,d.id AS delivery,p.updated_at::text AS stamp FROM delivery_campaigns c JOIN deliveries d ON c.id=d.campaign_id CROSS JOIN contact_permissions p"
+    );
+    const start = new Date(Date.now() - 1000).toISOString();
+    const end = new Date(Date.now() + 300000).toISOString();
+    try {
+      vi.stubEnv("LIVE_SEND_ENABLED", "true");
+      vi.stubEnv("TG_PILOT_SHA256", "");
+      expect(pilotWindow()).toBe(false);
+      vi.stubEnv("TG_PILOT_FROM_UTC", start);
+      vi.stubEnv("TG_PILOT_UNTIL_UTC", scenario === "expired" ? start : end);
+      vi.stubEnv(
+        "TG_PILOT_SHA256",
+        pilotDigest([
+          "70001",
+          String(row.id),
+          "1",
+          String(row.delivery),
+          recipient,
+          sender,
+          row.snapshot_hash,
+          scenario === "changed" ? "other" : message,
+          row.stamp,
+          start,
+          end,
+        ])
+      );
+      if (scenario === "revoke")
+        await pool.query(
+          "UPDATE contact_permissions SET allowed=false,suppressed_at=now()"
+        );
+      if (scenario === "cross-stop")
+        await pool.query(
+          "INSERT INTO contact_permissions(owner_id,kind,recipient,allowed,source,suppressed_at) VALUES(70001,'mtproto','chat:101',false,'test',now())"
+        );
+      const send = vi.fn(async () =>
+        scenario === "no-id" ? {} : { messageId: "42" }
+      );
+      const transport = pilotTransport(pool, { send });
+      await worker(transport);
+      await worker(transport);
+      expect(send).toHaveBeenCalledTimes(
+        ["ok", "no-id"].includes(scenario) ? 1 : 0
+      );
+      const totals = await queueTotals(pool, base.ownerId);
+      expect(totals.accepted).toBe(scenario === "ok" ? 1 : 0);
+      expect(totals.unknown).toBe(scenario === "no-id" ? 1 : 0);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("counts states once and excludes dry runs and other owners from dashboard", async () => {
+    await prepare();
+    await prepare({ ownerId: 70002 });
+    await prepare({ broadcastId: 2, isDryRun: true });
+    expect(await queueTotals(pool, base.ownerId)).toMatchObject({
+      pending: 2,
+      attempted: 0,
+    });
+    await pool.query(
+      "UPDATE deliveries SET state=CASE WHEN recipient='chat:101' THEN 'unknown' ELSE 'accepted' END"
+    );
+    expect(await queueTotals(pool, base.ownerId)).toEqual({
+      pending: 0,
+      inflight: 0,
+      accepted: 1,
+      unknown: 1,
+      failed: 0,
+      suppressed: 0,
+      attempted: 2,
+    });
+  });
 
   it("reserves a bounded phone-lookup lease and releases only its own lease to normal pacing", async () => {
     await prepare({ kind: "mtproto", recipients: ["phone:+19990000000"] });

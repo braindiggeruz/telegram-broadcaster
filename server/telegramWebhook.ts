@@ -1,9 +1,10 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import type { Express } from "express";
 import { TRPCError } from "@trpc/server";
 import { getBotSettings } from "./db";
 import { getPool } from "./connection";
 import { telegramRequest } from "./telegramTransport";
+import { isWithdrawal } from "./withdrawal";
 function webhookSecret(ownerId: number, token: string) {
   const key = process.env.TELEGRAM_WEBHOOK_SECRET;
   if (!key || key.length < 32) throw new Error("WEBHOOK_SECRET_REQUIRED");
@@ -84,15 +85,39 @@ export function registerTelegramWebhook(app: Express) {
       const command = commandParts[0] ?? "";
       const membership = update.my_chat_member;
       const blocked = membership?.new_chat_member?.status === "kicked";
-      const allowed = command === "/subscribe";
       const unsubscribe =
-        ["/stop", "/unsubscribe"].includes(command) || blocked;
+        ["/stop", "/unsubscribe"].includes(command) ||
+        blocked ||
+        isWithdrawal(update.message?.text);
+      // Only an explicit, standalone command may grant permission. A mixed
+      // or malformed update must never turn a block into a subscription.
+      const allowed =
+        !unsubscribe &&
+        command === "/subscribe" &&
+        update.message.from?.is_bot === false &&
+        update.message.from.id === update.message.chat?.id &&
+        !update.message.forward_origin &&
+        !update.message.forward_date &&
+        !update.message.forward_from &&
+        !update.message.forward_from_chat &&
+        !update.message.forward_sender_name &&
+        !update.message.is_automatic_forward &&
+        !update.message.sender_chat &&
+        !update.message.via_bot &&
+        /^\/subscribe(?:@[a-z0-9_]+)?$/i.test(update.message.text.trim());
       const chat = blocked ? membership.chat : update.message?.chat;
       const eventDate = blocked ? membership.date : update.message?.date;
+      const replyTo = update.message?.reply_to_message?.message_id;
+      const reply =
+        !allowed &&
+        !unsubscribe &&
+        Number.isSafeInteger(replyTo) &&
+        replyTo > 0;
       if (
-        (!allowed && !unsubscribe) ||
+        (!allowed && !unsubscribe && !reply) ||
         chat?.type !== "private" ||
-        !Number.isSafeInteger(chat.id)
+        !Number.isSafeInteger(chat.id) ||
+        chat.id < 1
       ) {
         res.json({ ok: true });
         return;
@@ -134,6 +159,29 @@ export function registerTelegramWebhook(app: Express) {
           res.json({ ok: true });
           return;
         }
+        if (reply) {
+          // One inbox marker per accepted delivery, never the private text.
+          // Do not advance the subscription cursor: a late /stop must still win.
+          await tx.query(
+            `INSERT INTO audit_events(owner_id,action,target)
+             SELECT c.owner_id,'pilot.reply',d.id::text FROM delivery_campaigns c
+             JOIN deliveries d ON d.campaign_id=c.id
+             WHERE c.owner_id=$1 AND c.kind='bot' AND NOT c.is_dry_run
+               AND d.state='accepted' AND d.recipient=$2 AND d.message_id=$3 AND c.sender_fingerprint=$4
+               AND NOT EXISTS (SELECT 1 FROM audit_events a WHERE a.owner_id=c.owner_id AND a.action='pilot.reply' AND a.target=d.id::text)`,
+            [
+              ownerId,
+              recipient,
+              String(replyTo),
+              createHash("sha256")
+                .update(currentSettings.botToken)
+                .digest("hex"),
+            ]
+          );
+          await tx.query("COMMIT");
+          res.json({ ok: true });
+          return;
+        }
         const cursor = await tx.query(
           `INSERT INTO telegram_subscription_cursors(owner_id,recipient,last_update_id,last_event_date) VALUES($1,$2,$3,$4) ON CONFLICT(owner_id,recipient) DO UPDATE SET last_update_id=excluded.last_update_id,last_event_date=excluded.last_event_date WHERE (telegram_subscription_cursors.last_event_date,telegram_subscription_cursors.last_update_id)<(excluded.last_event_date,excluded.last_update_id) RETURNING last_update_id`,
           [ownerId, recipient, update.update_id, eventDate]
@@ -149,7 +197,7 @@ export function registerTelegramWebhook(app: Express) {
               ownerId,
               recipient,
               allowed,
-              allowed ? "telegram:/subscribe" : "telegram:/stop",
+              allowed ? "telegram:/subscribe:direct" : "telegram:/stop",
               eventDate,
             ]
           );

@@ -68,7 +68,8 @@ export const automationRouter = router({
           code: "BAD_REQUEST",
           message: "Укажите интервал расписания",
         });
-      if (!input.isDryRun && process.env.LIVE_SEND_ENABLED !== "true")
+      // PHOENIX: a manual pilot must not enable scheduled or webhook sends.
+      if (!input.isDryRun)
         throw new TRPCError({
           code: "PRECONDITION_FAILED",
           message: "Реальные отправки выключены",
@@ -170,7 +171,7 @@ export const automationRouter = router({
     .input(z.object({ id, enabled: z.boolean() }))
     .mutation(async ({ ctx, input }) => {
       const r = await getPool().query(
-        `UPDATE automation_rules SET enabled=$3,next_run_at=CASE WHEN $3 AND trigger='schedule' THEN now()+(interval_minutes::text||' minutes')::interval ELSE next_run_at END WHERE id=$1 AND owner_id=$2 AND NOT archived RETURNING *`,
+        `UPDATE automation_rules SET enabled=$3,next_run_at=CASE WHEN $3 AND trigger='schedule' THEN now()+(interval_minutes::text||' minutes')::interval ELSE next_run_at END WHERE id=$1 AND owner_id=$2 AND NOT archived AND (NOT $3 OR is_dry_run) RETURNING *`,
         [input.id, ctx.user.id, input.enabled]
       );
       if (!r.rowCount)
@@ -350,7 +351,7 @@ export async function tickAutomations() {
         await tx.query("COMMIT");
         continue;
       }
-      if (!rule.is_dry_run && process.env.LIVE_SEND_ENABLED !== "true") {
+      if (!rule.is_dry_run) {
         await tx.query(
           "UPDATE automation_events SET status='blocked',detail='LIVE_SEND_DISABLED' WHERE id=$1",
           [event.id]

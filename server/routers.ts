@@ -206,7 +206,12 @@ const recipientsRouter = router({
         recipientType: z
           .enum(["chat_id", "username", "phone", "auto"])
           .default("auto"),
-        consentSource: z.string().trim().min(3).max(256),
+        consentSource: z
+          .string()
+          .trim()
+          .min(3)
+          .max(256)
+          .refine(value => !/^telegram:/i.test(value)),
         consentConfirmed: z.literal(true),
         permissionTransport: z.enum(["bot", "mtproto"]).default("bot"),
       })
@@ -294,7 +299,12 @@ const recipientsRouter = router({
         transport: z.enum(["bot", "mtproto"]),
         recipient: z.string().min(1).max(128),
         allowed: z.boolean(),
-        source: z.string().min(3).max(256),
+        source: z
+          .string()
+          .trim()
+          .min(3)
+          .max(256)
+          .refine(value => !/^telegram:/i.test(value)),
         explicitResubscribe: z.boolean().default(false),
       })
     )
