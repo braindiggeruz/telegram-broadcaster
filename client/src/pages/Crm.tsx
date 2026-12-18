@@ -64,6 +64,9 @@ export default function Crm() {
   const preview = trpc.crm.preview.useMutation({ gcTime: 0, retry: false }),
     confirm = trpc.crm.confirm.useMutation({ gcTime: 0, retry: false });
   const busy = preview.isPending || confirm.isPending;
+  // Do not display pre-launch audience totals beside fresh campaign receipts.
+  // React Query keeps the same data reference for unchanged reports.
+  const reportSnapshot = section === "reports" ? reports.data : undefined;
   useEffect(() => {
     let active = true;
     load(true);
@@ -89,7 +92,7 @@ export default function Crm() {
     return () => {
       active = false;
     };
-  }, [api, version]);
+  }, [api, version, reportSnapshot]);
   function values(p: Person, k: Filter): string[] {
     if (k === "reply") return [p.replied ? "Есть ответ" : "Нет ответа"];
     if (k === "access") return [p.reason || "Есть подписка"];
@@ -627,9 +630,14 @@ export default function Crm() {
                   <h2>Кампании · все сегменты</h2>
                   <p>
                     Выбранный сегмент: с принятым сообщением —{" "}
-                    {segment.filter(p => p.campaigns.length).length}, с ответом
-                    на сообщение — {segment.filter(p => p.replied).length}.
-                    Принято API не означает доставку, прочтение или продажу.
+                    {
+                      segment.filter(p => !p.ownerTest && p.campaigns.length)
+                        .length
+                    }
+                    , с ответом на сообщение —{" "}
+                    {segment.filter(p => !p.ownerTest && p.replied).length}.
+                    Тестовый аккаунт не учитывается. Принято API не означает
+                    доставку, прочтение или продажу.
                   </p>
                   {reports.isError ? (
                     <p role="alert">Отчёт недоступен</p>
