@@ -1,0 +1,157 @@
+.crm input.sr-only {
+  position: absolute;
+  overflow: hidden;
+  clip-path: inset(50%);
+  width: 1px !important;
+  height: 1px;
+  min-height: 0;
+  padding: 0;
+}
+.crm {
+  --border-crm: #37445b;
+  --panel-crm: #121c2e;
+  --accent-crm: #62e1cd;
+  --text-crm: #f0f5ff;
+  --muted-crm: #b8c8dd;
+  padding: clamp(12px, 3vw, 36px);
+  max-width: 1280px;
+  margin: auto;
+  color: var(--text-crm);
+  font-size: 1rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.crm h1 {
+  font-size: clamp(1.5rem, 3vw, 2rem);
+  font-weight: 680;
+  letter-spacing: -0.03em;
+}
+.crm h2 {
+  font-size: 1.14rem;
+  font-weight: 650;
+  margin: 12px 0;
+}
+.crm p {
+  color: var(--muted-crm);
+  margin: 8px 0;
+}
+.crm strong,
+.crm a {
+  color: var(--accent-crm);
+}
+.crm section,
+.crm .bubble,
+.crm .drop {
+  display: block;
+  min-width: 0;
+  background: var(--panel-crm);
+  border: 1px solid var(--border-crm);
+  padding: clamp(12px, 2vw, 24px);
+  border-radius: 16px;
+  margin: 12px 0;
+}
+.crm .bubble {
+  white-space: pre-wrap;
+  background: #173943;
+}
+.crm .drop {
+  border: 2px dashed #56738d;
+}
+.crm :is(button, input, textarea, select) {
+  min-height: 48px;
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid #596d89;
+  background: #0a1322;
+  color: var(--text-crm);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin: 4px 0;
+}
+.crm :is(input:not([type="checkbox"]), textarea, select) {
+  display: block;
+  width: 100%;
+}
+.crm label {
+  display: block;
+  color: #cad9ef;
+  min-width: 0;
+}
+.crm input[type="checkbox"] {
+  vertical-align: middle;
+  width: 22px;
+}
+.crm textarea {
+  min-height: 96px;
+}
+.crm :is(input, textarea)::placeholder {
+  color: #a7bad3;
+}
+.crm button {
+  font-weight: 600;
+  cursor: pointer;
+}
+.crm button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.crm .go,
+.crm button[aria-pressed="true"] {
+  color: #04191a;
+  background: var(--accent-crm);
+  border-color: transparent;
+}
+.crm .danger {
+  color: #ffb6b6;
+  border-color: #b85867;
+}
+.crm :focus-visible {
+  outline: 3px solid #ffdc72;
+  outline-offset: 2px;
+}
+.crm button:hover:enabled {
+  border-color: var(--accent-crm);
+}
+.crm .cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: 10px;
+}
+.crm .row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.crm .scroll {
+  overflow: auto;
+  max-height: 380px;
+  margin: 12px 0;
+}
+.crm table {
+  width: 100%;
+  text-align: left;
+}
+.crm :is(th, td) {
+  min-width: 125px;
+  border-bottom: 1px solid var(--border-crm);
+  padding: 8px;
+}
+.crm td:has(input) {
+  min-width: 180px;
+}
+.crm thead {
+  background: #1d2b42;
+  position: sticky;
+  top: 0;
+}
+.crm small {
+  font-size: 0.875rem;
+  color: var(--muted-crm);
+}
+.crm fieldset {
+  min-width: 0;
+}
+.crm [role="alert"] {
+  color: #ffceba;
+}

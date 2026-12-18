@@ -3,6 +3,7 @@ import type { Pool } from "pg";
 export type SenderKind = "bot" | "mtproto";
 export type ParseMode = "HTML" | "Markdown" | "MarkdownV2" | "None" | null;
 export type DeliveryErrorCategory =
+  | "suppressed"
   | "recipient"
   | "cooldown"
   | "slowmode"
@@ -32,6 +33,11 @@ export interface DeliveryRequest {
   recipient: string;
   message: string;
   /** Owner-scoped immutable photo pinned when the campaign was approved. */
+  crm?: {
+    button?: { text: string; url: string };
+    photo?: { bytes: Uint8Array; mime: string };
+    check: () => Promise<void>;
+  };
   photoId?: string | null;
   photoSha256?: string | null;
   parseMode: ParseMode;
@@ -62,6 +68,8 @@ export interface EnqueueInput {
   senderFingerprint?: string;
 }
 export interface WorkerOptions {
+  /** Production workers explicitly isolate pilot and CRM jobs. */
+  lane?: "manual" | "pilot";
   pool?: Pool;
   transport: DeliveryTransport;
   liveSendEnabled?: boolean;

@@ -84,7 +84,7 @@ export default function DashboardHome() {
           {
             label: "Кампаний",
             value: stats.data?.totalBroadcasts,
-            detail: "В истории сервиса",
+            detail: "История, включая проверки",
           },
           {
             label: "Принято Telegram",
@@ -110,6 +110,32 @@ export default function DashboardHome() {
           </div>
         ))}
       </section>
+      {stats.data?.deliveryStates && !stats.error && (
+        <section aria-label="Очередь TG Sender" className="space-y-2">
+          <h2 className="font-semibold">
+            Бот и аккаунт · без тестов и Lead Radar
+          </h2>
+          <div className="flex flex-wrap gap-4 text-sm">
+            <span>В очереди: {stats.data.deliveryStates.pending}</span>
+            <span>В работе: {stats.data.deliveryStates.inflight}</span>
+            <span>Ошибки: {stats.data.deliveryStates.failed}</span>
+            <span>Исключено: {stats.data.deliveryStates.suppressed}</span>
+            <span>Исход неизвестен: {stats.data.deliveryStates.unknown}</span>
+            {stats.data.repliedDeliveries != null && (
+              <span>
+                Inbox бота · сообщений с прямым ответом:{" "}
+                {stats.data.repliedDeliveries}
+              </span>
+            )}
+          </div>
+          {stats.data.deliveryStates.unknown > 0 && (
+            <p role="alert" className="text-sm text-amber-500">
+              Telegram мог принять сообщение. Не повторяйте отправку до проверки
+              истории.
+            </p>
+          )}
+        </section>
+      )}
       {!!health.data?.exceptions.length && (
         <Link href="/autopilot">
           <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 flex items-center justify-between gap-3 text-sm">

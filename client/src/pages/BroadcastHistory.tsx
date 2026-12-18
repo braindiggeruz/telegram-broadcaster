@@ -90,6 +90,21 @@ export default function BroadcastHistory() {
                 </p>
                 <div className="flex flex-wrap gap-2 mt-2">
                   <StatusBadge status={item.queueStatus ?? item.status} />
+                  {!item.isDryRun && item.progress && (
+                    <span className="text-xs">
+                      Принято Telegram: {item.progress.accepted} · Ошибок:{" "}
+                      {item.progress.failed}
+                    </span>
+                  )}
+                  {!item.isDryRun &&
+                    item.queueStatus === "completed" &&
+                    item.progress?.accepted === 0 &&
+                    item.progress.failed > 0 && (
+                      <span role="status" className="text-xs text-amber-500">
+                        Очередь завершена без принятия сообщений. Проверьте
+                        причины ошибок.
+                      </span>
+                    )}
                   {item.isDryRun && (
                     <span className="text-xs text-muted-foreground">
                       Проверка без отправки

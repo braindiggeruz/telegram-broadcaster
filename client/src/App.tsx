@@ -9,6 +9,7 @@ import DashboardHome from "./pages/DashboardHome";
 import BotToken from "./pages/BotToken";
 import Recipients from "./pages/Recipients";
 import Composer from "./pages/Composer";
+import Crm from "./pages/Crm";
 import BroadcastLaunch from "./pages/BroadcastLaunch";
 import BroadcastHistory from "./pages/BroadcastHistory";
 import BroadcastReport from "./pages/BroadcastReport";
@@ -46,6 +47,8 @@ function Router() {
     <AppLayout>
       <Switch>
         <Route path="/" component={DashboardHome} />
+        <Route path="/crm" component={Crm} />
+        <Route path="/crm/:section" component={Crm} />
         <Route path="/bot-token" component={BotToken} />
         <Route path="/recipients" component={Recipients} />
         <Route path="/composer" component={Composer} />

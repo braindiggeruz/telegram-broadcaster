@@ -416,6 +416,44 @@ describe("account photo transport", () => {
 });
 
 describe("Telegram Bot HTTP redirect handling", () => {
+  it("sends an approved synthetic CRM image and button to the mock only after final consent check", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(
+        Response.json({ ok: true, result: { message_id: 7 } })
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    const check = vi.fn(async () => {});
+    mocks.getBotSettings.mockResolvedValue({
+      isValid: true,
+      botToken: "synthetic",
+    });
+    const req = request({
+      kind: "bot",
+      recipient: "chat:123",
+      parseMode: null,
+      photoId: null,
+      photoSha256: null,
+      senderFingerprint: createHash("sha256").update("synthetic").digest("hex"),
+      crm: {
+        check,
+        photo: { bytes: Uint8Array.of(1, 2), mime: "image/png" },
+        button: { text: "QA", url: "https://gptbot.uz/" },
+      },
+    });
+    await expect(telegramTransport.send(req)).resolves.toEqual({
+      messageId: "7",
+    });
+    expect(check).toHaveBeenCalledOnce();
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const form = fetchMock.mock.calls[0][1].body as FormData;
+    expect(form.get("allow_paid_broadcast")).toBe("false");
+    expect(form.get("photo")).toBeTruthy();
+    expect(form.get("reply_markup")).toContain("inline_keyboard");
+    check.mockRejectedValueOnce(Error("withdrawn"));
+    await expect(telegramTransport.send(req)).rejects.toThrow("withdrawn");
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
   it("uses Worker-compatible manual redirects and rejects redirect responses", async () => {
     const fetchMock = vi
       .fn()
