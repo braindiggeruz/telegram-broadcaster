@@ -122,7 +122,8 @@ async function housekeeping(
 async function claimNext(
   client: PoolClient,
   key: string,
-  liveEnabled: boolean
+  liveEnabled: boolean,
+  lane?: WorkerOptions["lane"]
 ): Promise<Claim | null> {
   await client.query("BEGIN");
   try {
@@ -130,6 +131,7 @@ async function claimNext(
       `SELECT d.id,d.campaign_id,d.recipient,d.random_id,c.owner_id,c.kind,c.sender_key,c.message,c.parse_mode,c.delay_seconds,c.is_dry_run,c.sender_fingerprint,c.photo_id,c.photo_sha256
       FROM delivery_campaigns c JOIN deliveries d ON d.campaign_id=c.id JOIN sender_controls s ON s.sender_key=c.sender_key
       WHERE c.sender_key=$1 AND c.status IN ('queued','running') AND c.cancel_requested_at IS NULL
+        ${lane ? `AND (c.is_dry_run OR (NOT EXISTS(SELECT 1 FROM crm_stops st WHERE st.owner_id=c.owner_id) AND ${lane === "manual" ? `c.kind='bot' AND EXISTS(SELECT 1 FROM crm_runs r WHERE r.owner_id=c.owner_id AND r.broadcast_id=c.broadcast_id AND NOT r.stopped AND NOT r.paused)` : `NOT EXISTS(SELECT 1 FROM crm_runs r WHERE r.owner_id=c.owner_id AND r.broadcast_id=c.broadcast_id AND c.kind='bot')`}))` : ""}
         AND c.scheduled_at<=now() AND (c.expires_at IS NULL OR c.expires_at>now()) AND d.state='pending' AND d.available_at<=now()
         AND (c.is_dry_run OR ($2 AND s.state='READY' AND s.next_send_at<=now() AND (s.cooldown_until IS NULL OR s.cooldown_until<=now())))
       ORDER BY d.available_at,c.id,d.id FOR UPDATE OF c,d LIMIT 1`,
@@ -374,6 +376,8 @@ async function processClaim(
             );
           }
         }
+      } else if (error.category === "suppressed") {
+        await finishClaim(client, claim, "suppressed", code);
       } else if (error.category === "restricted" || error.category === "auth") {
         // Telegram confirmed rejection, so retain this recipient for an explicit sender review.
         await client.query(
@@ -471,7 +475,7 @@ export async function runWorkerOnce(
           86400
         )
       );
-      const claim = await claimNext(client, key, liveEnabled);
+      const claim = await claimNext(client, key, liveEnabled, options.lane);
       if (!claim) continue;
       await processClaim(client, claim, options, () => broken);
       await finishCampaigns(client, key);

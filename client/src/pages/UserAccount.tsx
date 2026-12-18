@@ -148,6 +148,8 @@ export default function UserAccount() {
   }, [status, pendingExpired, editingPhone, session?.isActive]);
 
   const sendCodeMutation = trpc.mtproto.sendCode.useMutation({
+    gcTime: 0,
+    retry: false,
     onSuccess: result => {
       utils.mtproto.getAuthStatus.setData(undefined, result.status);
       setEditingPhone(false);
@@ -169,6 +171,7 @@ export default function UserAccount() {
     },
     onSettled: () => {
       codeRequestPending.current = false;
+      sendCodeMutation.reset();
     },
   });
 
@@ -200,6 +203,12 @@ export default function UserAccount() {
   };
 
   const signInMutation = trpc.mtproto.signIn.useMutation({
+    gcTime: 0,
+    retry: false,
+    onSettled: () => {
+      setCode("");
+      signInMutation.reset();
+    },
     onSuccess: () => {
       toast.success("Аккаунт успешно подключён!");
       setStep("done");
@@ -222,6 +231,12 @@ export default function UserAccount() {
   });
 
   const signInPasswordMutation = trpc.mtproto.signInPassword.useMutation({
+    gcTime: 0,
+    retry: false,
+    onSettled: () => {
+      setPassword("");
+      signInPasswordMutation.reset();
+    },
     onSuccess: () => {
       toast.success("Аккаунт успешно подключён!");
       setStep("done");
@@ -686,7 +701,7 @@ export default function UserAccount() {
                   <Input
                     id="telegram-login-password"
                     type="password"
-                    autoComplete="current-password"
+                    autoComplete="off"
                     placeholder="Ваш пароль Telegram"
                     value={password}
                     onChange={e => setPassword(e.target.value)}

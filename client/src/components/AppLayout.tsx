@@ -22,6 +22,10 @@ import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 const items = [
   { href: "/", icon: LayoutDashboard, label: "Обзор" },
+  { href: "/crm/import", icon: Users, label: "Импорт CRM" },
+  { href: "/crm/contacts", icon: Users, label: "Контакты и сегменты" },
+  { href: "/crm/new", icon: MessageSquare, label: "Кампания и шаблоны" },
+  { href: "/crm/reports", icon: History, label: "Аналитика CRM" },
   { href: "/autopilot", icon: Zap, label: "Автопилот" },
   { href: "/recipients", icon: Users, label: "Аудитория" },
   { href: "/composer", icon: MessageSquare, label: "Сообщение" },

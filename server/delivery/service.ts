@@ -30,7 +30,7 @@ export async function transaction<T>(
 export class DeliveryService {
   constructor(readonly pool: Pool) {}
 
-  async enqueueCampaign(input: EnqueueInput) {
+  async enqueueCampaign(input: EnqueueInput, transactionClient?: PoolClient) {
     const key = senderKey(input.ownerId, input.kind);
     if (!Number.isSafeInteger(input.broadcastId) || input.broadcastId <= 0)
       throw new Error("INVALID_BROADCAST");
@@ -95,7 +95,7 @@ export class DeliveryService {
         })
       )
       .digest("hex");
-    return transaction(this.pool, async client => {
+    const enqueue = async (client: PoolClient) => {
       if (input.photoId) {
         const photo = await requirePhotoMetadata(
           input.ownerId,
@@ -158,7 +158,10 @@ export class DeliveryService {
         );
       }
       return { campaignId, enqueued: true, total: recipients.length };
-    });
+    };
+    return transactionClient
+      ? enqueue(transactionClient)
+      : transaction(this.pool, enqueue);
   }
 
   async getProgress(ownerId: number, kind: SenderKind, broadcastId: number) {

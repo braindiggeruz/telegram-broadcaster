@@ -9,6 +9,22 @@ export default function BotToken() {
   const [token, setToken] = useState("");
   const [show, setShow] = useState(false);
   const settings = trpc.bot.get.useQuery();
+  const check = trpc.bot.check.useMutation({
+    onSuccess: r =>
+      r.connected
+        ? toast.success("Telegram подтвердил подключение")
+        : toast.error("Подключение не подтверждено"),
+    onError: () => toast.error("Telegram недоступен"),
+  });
+  const disconnect = trpc.bot.disconnect.useMutation({
+    onSuccess: () => {
+      void settings.refetch();
+      toast.success(
+        "Исходящие сообщения остановлены. Webhook оставлен для отписок."
+      );
+    },
+    onError: () => toast.error("Остановка не подтверждена"),
+  });
   const webhook = trpc.bot.configureWebhook.useMutation({
     onSuccess: () =>
       toast.success(
@@ -17,6 +33,13 @@ export default function BotToken() {
     onError: error => toast.error(error.message),
   });
   const validate = trpc.bot.validate.useMutation({
+    gcTime: 0,
+    retry: false,
+    onSettled: () => {
+      setToken("");
+      setShow(false);
+      validate.reset();
+    },
     onSuccess: data => {
       if (data.valid) {
         setToken("");
@@ -58,6 +81,29 @@ export default function BotToken() {
               <p className="text-xs text-muted-foreground mt-1">
                 @{settings.data.botUsername}
               </p>
+              <div className="flex gap-2 mt-3 flex-wrap">
+                <Button
+                  variant="outline"
+                  disabled={check.isPending}
+                  onClick={() => check.mutate()}
+                >
+                  Проверить связь
+                </Button>
+                <Button
+                  variant="destructive"
+                  disabled={disconnect.isPending}
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        "Остановить исходящие? Для отписок токен остаётся на сервере. Полный отзыв — в BotFather. Снять аварийный стоп сможет администратор."
+                      )
+                    )
+                      disconnect.mutate();
+                  }}
+                >
+                  Отключить отправку
+                </Button>
+              </div>
             </>
           ) : (
             <>

@@ -7,6 +7,7 @@ import {
 } from "./delivery";
 import { telegramTransport } from "./telegramTransport";
 import { pilotTransport, pilotWindow } from "./delivery/pilot";
+import { manualEnabled, manualTransport } from "./crmDelivery";
 
 const WORKER_ID = "cloudflare-cron";
 
@@ -50,7 +51,7 @@ export async function runBoundedDeliveryBatch(work: BatchWork) {
 export async function runScheduledBatch() {
   return runWithDatabaseScope(async () => {
     const pool = getPool();
-    const liveSendEnabled = pilotWindow();
+    const liveSendEnabled = manualEnabled() || pilotWindow();
     const deadline = Date.now() + 40_000;
     const heartbeat = () =>
       recordWorkerHeartbeat(pool, WORKER_ID, liveSendEnabled);
@@ -63,7 +64,10 @@ export async function runScheduledBatch() {
         dispatch: () =>
           runWorkerOnce({
             pool,
-            transport: pilotTransport(pool, telegramTransport),
+            lane: manualEnabled() ? "manual" : "pilot",
+            transport: manualEnabled()
+              ? manualTransport(pool, telegramTransport)
+              : pilotTransport(pool, telegramTransport),
             liveSendEnabled,
             workerId: WORKER_ID,
             dispatchTimeoutMs: 20_000,

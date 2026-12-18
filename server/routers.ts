@@ -12,6 +12,7 @@ import { normalizeRecipient, parseRecipientCsv } from "../shared/recipients";
 import { LOGIN_PHONE_ERROR, normalizeLoginPhone } from "../shared/loginPhone";
 import { createCampaign, launchCampaign, enrichedCampaign } from "./campaigns";
 import { draftRouter } from "./drafts";
+import { crmRouter } from "./crm";
 import { mediaRouter } from "./media";
 import { getAudienceStatus } from "./audienceStatus";
 import { automationRouter } from "./automation";
@@ -154,6 +155,39 @@ function campaignRouter(kind: SenderKind) {
   };
 }
 const botRouter = router({
+  disconnect: protectedProcedure.mutation(async ({ ctx }) => {
+    const owner = ctx.user.id;
+    const { transaction } = await import("./delivery/service");
+    await transaction(getPool(), async tx => {
+      await tx.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
+        `tg-sender:${owner}:bot`,
+      ]);
+      // Keep webhook authentication for withdrawal processing while outbound is closed.
+      await tx.query(
+        'UPDATE bot_settings SET "isValid"=false WHERE "userId"=$1',
+        [owner]
+      );
+      await tx.query(
+        "UPDATE sender_controls SET state='AUTH_REQUIRED',reason='OWNER_DISCONNECTED',updated_at=now() WHERE sender_key=$1",
+        [`${owner}:bot`]
+      );
+      await tx.query(
+        "INSERT INTO crm_stops(owner_id) VALUES($1) ON CONFLICT DO NOTHING",
+        [owner]
+      );
+      await tx.query(
+        "INSERT INTO audit_events(owner_id,action,target) VALUES($1,'bot.disconnect','outbound')",
+        [owner]
+      );
+    });
+    return true;
+  }),
+  check: protectedProcedure.mutation(async ({ ctx }) => {
+    const bot = await db.getBotSettings(ctx.user.id);
+    if (!bot?.isValid) return { connected: false };
+    const answer = await telegramRequest(bot.botToken, "getMe");
+    return { connected: answer.ok && !!answer.result };
+  }),
   configureWebhook: protectedProcedure.mutation(({ ctx }) =>
     configureTelegramWebhook(ctx.user.id)
   ),
@@ -429,6 +463,7 @@ const mtprotoRouter = router({
   resolveUnknown: mt.resolveUnknown,
 });
 export const appRouter = router({
+  crm: crmRouter,
   system: systemRouter,
   auth: authRouter,
   bot: botRouter,

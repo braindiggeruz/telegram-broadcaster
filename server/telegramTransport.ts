@@ -22,8 +22,8 @@ type BotResponse = {
 };
 export async function telegramRequest(
   token: string,
-  method: "getMe" | "sendMessage" | "setWebhook",
-  body?: Record<string, unknown>,
+  method: "getMe" | "sendMessage" | "setWebhook" | "sendPhoto",
+  body?: Record<string, unknown> | FormData,
   signal?: AbortSignal
 ): Promise<BotResponse> {
   const timeout = AbortSignal.timeout(15000);
@@ -31,8 +31,11 @@ export async function telegramRequest(
     `https://api.telegram.org/bot${token}/${method}`,
     {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body ?? {}),
+      headers:
+        body instanceof FormData
+          ? undefined
+          : { "Content-Type": "application/json" },
+      body: body instanceof FormData ? body : JSON.stringify(body ?? {}),
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       // Workers support manual/follow; never follow a credential-bearing redirect.
       redirect: "manual",
@@ -288,17 +291,36 @@ async function sendBot(request: DeliveryRequest) {
   const chat = request.recipient.startsWith("chat:")
     ? request.recipient.slice(5)
     : `@${request.recipient.slice(9)}`;
+  const photo = request.crm?.photo;
+  const button = request.crm?.button;
+  const payload = {
+    chat_id: chat,
+    [photo ? "caption" : "text"]: request.message,
+    ...(button ? { reply_markup: { inline_keyboard: [[button]] } } : {}),
+    ...(request.parseMode && request.parseMode !== "None"
+      ? { parse_mode: request.parseMode }
+      : {}),
+    allow_paid_broadcast: false,
+  };
+  let form: FormData | undefined;
+  if (photo) {
+    form = new FormData();
+    for (const [key, value] of Object.entries(payload))
+      form.append(
+        key,
+        typeof value === "object" ? JSON.stringify(value) : String(value)
+      );
+    form.append(
+      "photo",
+      new Blob([Uint8Array.from(photo.bytes)], { type: photo.mime }),
+      photo.mime === "image/png" ? "photo.png" : "photo.jpg"
+    );
+  }
+  await request.crm?.check();
   const result = await telegramRequest(
     settings.botToken,
-    "sendMessage",
-    {
-      chat_id: chat,
-      text: request.message,
-      ...(request.parseMode && request.parseMode !== "None"
-        ? { parse_mode: request.parseMode }
-        : {}),
-      allow_paid_broadcast: false,
-    },
+    photo ? "sendPhoto" : "sendMessage",
+    form ?? payload,
     request.signal
   );
   if (!result.ok) throw classifyBotError(result);

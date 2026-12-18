@@ -159,6 +159,11 @@ export function registerTelegramWebhook(app: Express) {
           res.json({ ok: true });
           return;
         }
+        if (allowed && !currentSettings.isValid) {
+          await tx.query("ROLLBACK");
+          res.json({ ok: true });
+          return;
+        }
         if (reply) {
           // One inbox marker per accepted delivery, never the private text.
           // Do not advance the subscription cursor: a late /stop must still win.

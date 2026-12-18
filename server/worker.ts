@@ -8,6 +8,7 @@ import {
 } from "./delivery";
 import { telegramTransport } from "./telegramTransport";
 import { pilotTransport, pilotWindow } from "./delivery/pilot";
+import { manualEnabled, manualTransport } from "./crmDelivery";
 import { tickAutomations } from "./automation";
 import { tickMaintenance } from "./maintenance";
 
@@ -35,20 +36,35 @@ async function main() {
   }, 60000);
   // Heartbeat is separate from dispatch, so a slow transport remains observable.
   const heartbeat = setInterval(() => {
-    void recordWorkerHeartbeat(pool, workerId, pilotWindow()).catch(() => {});
+    void recordWorkerHeartbeat(
+      pool,
+      workerId,
+      manualEnabled() || pilotWindow()
+    ).catch(() => {});
   }, 5000);
   try {
     while (!stopping) {
       try {
-        await recordWorkerHeartbeat(pool, workerId, pilotWindow());
+        await recordWorkerHeartbeat(
+          pool,
+          workerId,
+          manualEnabled() || pilotWindow()
+        );
         await tickAutomations();
         const result = await runWorkerOnce({
           pool,
-          transport: pilotTransport(pool, telegramTransport),
-          liveSendEnabled: pilotWindow(),
+          lane: manualEnabled() ? "manual" : "pilot",
+          transport: manualEnabled()
+            ? manualTransport(pool, telegramTransport)
+            : pilotTransport(pool, telegramTransport),
+          liveSendEnabled: manualEnabled() || pilotWindow(),
           workerId,
         });
-        await recordWorkerSuccess(pool, workerId, pilotWindow());
+        await recordWorkerSuccess(
+          pool,
+          workerId,
+          manualEnabled() || pilotWindow()
+        );
         if (!result.worked)
           await new Promise(resolve => setTimeout(resolve, 1000));
       } catch {
